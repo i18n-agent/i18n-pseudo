@@ -1,6 +1,7 @@
 use i18n_convert::formats::FormatRegistry;
 use i18n_convert::ir::*;
 use i18n_pseudo::cli::StrategyConfig;
+use i18n_pseudo::pseudo::transform_text;
 use i18n_pseudo::strategies::{self, StrategyPipeline};
 use indexmap::IndexMap;
 
@@ -98,7 +99,7 @@ fn placeholder_preservation_through_pipeline() {
     ];
 
     let text = "Hello {name}, you have {count} items";
-    let result = transform_text_with_placeholders(text, &placeholders, &pipeline);
+    let result = transform_text(text, &placeholders, &pipeline);
 
     assert!(
         result.contains("{name}"),
@@ -267,7 +268,7 @@ fn select_values_transformed() {
 #[test]
 fn html_tags_preserved_in_pipeline() {
     let pipeline = strategies::build_pipeline(&make_config(true, true));
-    let result = transform_text_with_placeholders("Click <b>here</b> please", &[], &pipeline);
+    let result = transform_text("Click <b>here</b> please", &[], &pipeline);
     assert!(
         result.contains("<b>") && result.contains("</b>"),
         "HTML tags should be preserved: {result}"
@@ -292,129 +293,12 @@ fn empty_pipeline_no_change() {
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-/// Single PUA character token (same as pseudo.rs).
-fn make_token(counter: u32) -> String {
-    let c = char::from_u32(0xE000 + counter).expect("token counter exceeded PUA range");
-    c.to_string()
-}
-
-/// Transform a single text using placeholder preservation (mirrors pseudo.rs logic).
-fn transform_text_with_placeholders(
-    text: &str,
-    placeholders: &[Placeholder],
-    pipeline: &StrategyPipeline,
-) -> String {
-    use std::collections::HashMap;
-
-    if text.is_empty() {
-        return String::new();
-    }
-
-    let mut working = text.to_string();
-    let mut token_map: HashMap<String, String> = HashMap::new();
-    let mut counter = 0u32;
-
-    for ph in placeholders {
-        if ph.original_syntax.is_empty() {
-            continue;
-        }
-        if working.contains(&ph.original_syntax) {
-            let token = make_token(counter);
-            counter += 1;
-            working = working.replace(&ph.original_syntax, &token);
-            token_map.insert(token, ph.original_syntax.clone());
-        }
-    }
-
-    let html_re = regex::Regex::new(r"</?[a-zA-Z][a-zA-Z0-9]*(?:\s+[^>]*)?>").unwrap();
-    let html_matches: Vec<String> = html_re
-        .find_iter(&working)
-        .map(|m| m.as_str().to_string())
-        .collect();
-    for tag in &html_matches {
-        if working.contains(tag.as_str()) {
-            let token = make_token(counter);
-            counter += 1;
-            working = working.replacen(tag.as_str(), &token, 1);
-            token_map.insert(token, tag.clone());
-        }
-    }
-
-    working = pipeline.apply(&working);
-
-    for (token, original) in &token_map {
-        working = working.replace(token, original);
-    }
-
-    working
-}
-
-/// Transform an EntryValue (mirrors pseudo.rs logic for testing).
 fn transform_value(
     value: &mut EntryValue,
     placeholders: &[Placeholder],
     pipeline: &StrategyPipeline,
 ) {
-    match value {
-        EntryValue::Simple(ref mut text) => {
-            *text = transform_text_with_placeholders(text, placeholders, pipeline);
-        }
-        EntryValue::Plural(ref mut plural) => {
-            if let Some(ref mut z) = plural.zero {
-                *z = transform_text_with_placeholders(z, placeholders, pipeline);
-            }
-            if let Some(ref mut o) = plural.one {
-                *o = transform_text_with_placeholders(o, placeholders, pipeline);
-            }
-            if let Some(ref mut t) = plural.two {
-                *t = transform_text_with_placeholders(t, placeholders, pipeline);
-            }
-            if let Some(ref mut f) = plural.few {
-                *f = transform_text_with_placeholders(f, placeholders, pipeline);
-            }
-            if let Some(ref mut m) = plural.many {
-                *m = transform_text_with_placeholders(m, placeholders, pipeline);
-            }
-            plural.other = transform_text_with_placeholders(&plural.other, placeholders, pipeline);
-            for val in plural.exact_matches.values_mut() {
-                *val = transform_text_with_placeholders(val, placeholders, pipeline);
-            }
-            for range in plural.range_matches.iter_mut() {
-                range.value =
-                    transform_text_with_placeholders(&range.value, placeholders, pipeline);
-            }
-        }
-        EntryValue::Array(ref mut items) => {
-            for item in items.iter_mut() {
-                *item = transform_text_with_placeholders(item, placeholders, pipeline);
-            }
-        }
-        EntryValue::Select(ref mut select) => {
-            for case_value in select.cases.values_mut() {
-                *case_value = transform_text_with_placeholders(case_value, placeholders, pipeline);
-            }
-        }
-        EntryValue::MultiVariablePlural(ref mut mvp) => {
-            mvp.pattern = transform_text_with_placeholders(&mvp.pattern, placeholders, pipeline);
-            for var in mvp.variables.values_mut() {
-                let ps = &mut var.plural_set;
-                if let Some(ref mut z) = ps.zero {
-                    *z = transform_text_with_placeholders(z, placeholders, pipeline);
-                }
-                if let Some(ref mut o) = ps.one {
-                    *o = transform_text_with_placeholders(o, placeholders, pipeline);
-                }
-                if let Some(ref mut t) = ps.two {
-                    *t = transform_text_with_placeholders(t, placeholders, pipeline);
-                }
-                if let Some(ref mut f) = ps.few {
-                    *f = transform_text_with_placeholders(f, placeholders, pipeline);
-                }
-                if let Some(ref mut m) = ps.many {
-                    *m = transform_text_with_placeholders(m, placeholders, pipeline);
-                }
-                ps.other = transform_text_with_placeholders(&ps.other, placeholders, pipeline);
-            }
-        }
+    for text in value.texts_mut() {
+        *text = transform_text(text, placeholders, pipeline);
     }
 }

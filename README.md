@@ -22,7 +22,9 @@ i18n-pseudo en.json -o output/
 - **7 pseudo-translation strategies** — accents, CJK, special characters, expansion, brackets, RTL, and unicode stress testing
 - **5 presets** — shorthand for common testing scenarios
 - **32 format support** — every format supported by [i18n-convert](https://github.com/i18n-agent/i18n-convert)
-- **Placeholder preservation** — `{name}`, `{{count}}`, `%s`, `%d`, `${var}`, HTML tags are never mangled
+- **Placeholder preservation** — `{name}`, `{{count}}`, `%s`, `%1$lld`, `%{name}`, `%(name)s`, `${var}`, `:name` and HTML tags are never mangled
+- **ICU messages** — in `{count, plural, one {# file} other {# files}}` only `file` and `files` change
+- **Files without translations** — a `.pot` or an XLIFF file from Angular gets pseudo-translations made from its source texts
 - **Multi-file input** — process multiple files in one command
 
 ## Installation
